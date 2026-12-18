@@ -1262,6 +1262,10 @@ function goFullscreen() {
   } catch (e) { /* not allowed here: keep playing in the window */ }
 }
 
+// Ask again on every tap while the page is not fullscreen: the first request can be refused
+// (e.g. right after an update) and a swipe from the edge leaves fullscreen.
+try { document.addEventListener('click', goFullscreen, true); } catch (e) { /* ignore */ }
+
 function pickKid(id) {
   speech.unlock();
   goFullscreen();
@@ -1802,7 +1806,7 @@ function parentScreen(selId) {
   const showOffline = async () => {
     const st = await offline.status();
     if (!offLine.isConnected) return;
-    offLine.textContent = (offBusy ? 'Λήψη… ' : '') + offText(st) + (st.update ? ' Υπάρχει νέα έκδοση· ενεργοποιείται στο επόμενο άνοιγμα της εφαρμογής.' : '') + (offMsg ? ' ' + offMsg : '');
+    offLine.textContent = (offBusy ? 'Λήψη… ' : '') + offText(st) + (st.update ? ' Υπάρχει νέα έκδοση· ενεργοποιείται στο επόμενο άνοιγμα της εφαρμογής.' : '') + (offMsg ? ' ' + offMsg : '') + (st.version ? ' · Έκδοση ' + String(st.version).slice(0, 6) : '');
     offLine.classList.toggle('ok', st.kind === 'ready');
     offLine.dataset.kind = st.kind;
     offBtn.hidden = !offline.supported;
