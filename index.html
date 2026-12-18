@@ -1267,23 +1267,15 @@ function startScreen() {
   mount('start', root);
 }
 
-// Fill the whole screen. Must run inside a tap. Installed with display "fullscreen" this is a no-op;
-// opened as a home-screen shortcut or a normal tab it hides the address bar and the system bars.
+// Fill the whole screen - the relaxed way. Installed as an app, the manifest ("display": "fullscreen")
+// does it and the game never forces anything: Android may show its bars now and then, and leaving
+// the app stays easy. Opened in a normal browser tab, the tap on a face asks once.
 function goFullscreen() {
   if (TEST) return;
   try {
     const mm = q => { try { return window.matchMedia(q).matches; } catch (e) { return false; } };
     if (document.fullscreenElement) return;
-    // An installed app normally fills the screen by itself. Android sometimes brings the system bars back
-    // (after the keyboard, a screen lock, or a return from another app) while still reporting
-    // display-mode "fullscreen" - so also compare the window with the physical screen.
-    let barsVisible = true;
-    try {
-      const sh = Math.max(screen.height, screen.width), sw = Math.min(screen.height, screen.width);
-      const wh = Math.max(window.innerHeight, window.innerWidth), ww = Math.min(window.innerHeight, window.innerWidth);
-      barsVisible = (sh - wh) > 12 || (sw - ww) > 12;
-    } catch (e) { barsVisible = true; }
-    if (mm('(display-mode: fullscreen)') && !barsVisible) return;
+    if (mm('(display-mode: fullscreen)') || mm('(display-mode: standalone)') || mm('(display-mode: minimal-ui)')) return;
     const el = document.documentElement;
     const req = el.requestFullscreen || el.webkitRequestFullscreen;
     if (!req) return;
@@ -1291,10 +1283,6 @@ function goFullscreen() {
     if (p && p.catch) p.catch(() => {});
   } catch (e) { /* not allowed here: keep playing in the window */ }
 }
-
-// Ask again on every tap while the page is not fullscreen: the first request can be refused
-// (e.g. right after an update) and a swipe from the edge leaves fullscreen.
-try { document.addEventListener('click', goFullscreen, true); } catch (e) { /* ignore */ }
 
 function pickKid(id) {
   speech.unlock();
