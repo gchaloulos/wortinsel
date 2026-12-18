@@ -1253,7 +1253,17 @@ function goFullscreen() {
   if (TEST) return;
   try {
     const mm = q => { try { return window.matchMedia(q).matches; } catch (e) { return false; } };
-    if (document.fullscreenElement || mm('(display-mode: fullscreen)')) return;
+    if (document.fullscreenElement) return;
+    // An installed app normally fills the screen by itself. Android sometimes brings the system bars back
+    // (after the keyboard, a screen lock, or a return from another app) while still reporting
+    // display-mode "fullscreen" - so also compare the window with the physical screen.
+    let barsVisible = true;
+    try {
+      const sh = Math.max(screen.height, screen.width), sw = Math.min(screen.height, screen.width);
+      const wh = Math.max(window.innerHeight, window.innerWidth), ww = Math.min(window.innerHeight, window.innerWidth);
+      barsVisible = (sh - wh) > 12 || (sw - ww) > 12;
+    } catch (e) { barsVisible = true; }
+    if (mm('(display-mode: fullscreen)') && !barsVisible) return;
     const el = document.documentElement;
     const req = el.requestFullscreen || el.webkitRequestFullscreen;
     if (!req) return;
