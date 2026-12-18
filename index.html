@@ -719,7 +719,8 @@ function createSpeech({ clips = {}, index = {}, mute = false, getMode = () => 'c
   const badClips = new Set();
   const canFetch = !mute && typeof fetch === 'function' && location.protocol !== 'file:' && Object.keys(index).length > 0;
   let voicePromise = null;
-  let synthDead = false;
+  let synthFails = 0;        // consecutive failures; the voice is retried, never switched off for good
+  let synthSpoke = false;    // the engine has produced speech at least once (first start can be slow)
   const stats = { clips: 0, synth: 0, silent: 0, packs: 0 };
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -738,6 +739,15 @@ function createSpeech({ clips = {}, index = {}, mute = false, getMode = () => 'c
     if (a) {
       try { a.src = SILENT_WAV; const p = a.play(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* ignore */ }
     }
+    try {
+      const ss = window.speechSynthesis;
+      if (ss && typeof window.SpeechSynthesisUtterance === 'function') {
+        ss.getVoices();
+        const u = new SpeechSynthesisUtterance(' ');
+        u.volume = 0; u.lang = 'de-DE';
+        ss.speak(u);
+      }
+    } catch (e) { /* ignore */ }
     loadPack('system');
   }
 
@@ -815,7 +825,7 @@ function createSpeech({ clips = {}, index = {}, mute = false, getMode = () => 'c
 
   function pickVoice() {
     if (voicePromise) return voicePromise;
-    voicePromise = (async () => {
+    const p = (async () => {
       const ss = window.speechSynthesis;
       if (!ss || typeof window.SpeechSynthesisUtterance !== 'function') return null;
       let v = [];
@@ -827,39 +837,51 @@ function createSpeech({ clips = {}, index = {}, mute = false, getMode = () => 'c
         });
         try { v = ss.getVoices() || []; } catch (e) { v = []; }
       }
-      if (!v.length) return null;
+      // Chrome on Android often reports no voices at all although the system engine works:
+      // speak with the language only and look again next time.
+      if (!v.length) { voicePromise = null; return 'default'; }
       return v.find(x => /^de[-_]CH/i.test(x.lang)) || v.find(x => /^de[-_]DE/i.test(x.lang)) || v.find(x => /^de/i.test(x.lang)) || 'default';
     })();
-    return voicePromise;
+    voicePromise = p;
+    return p;
   }
 
   async function playSynth(text, my) {
-    if (synthDead) return false;
+    // After 3 failures in a row stay quiet for this round of calls, but try again every 5th call.
+    if (synthFails >= 3 && (synthFails++ % 5) !== 3) return false;
     const voice = await pickVoice();
-    if (!voice) { synthDead = true; return false; }
+    if (!voice) { synthFails++; return false; }
     if (my !== gen) return true;
     const ss = window.speechSynthesis;
     return new Promise(resolve => {
       let done = false, tStart = null, tEnd = null;
-      const finish = ok => {
+      const finish = (ok, real) => {
         if (done) return; done = true;
         clearTimeout(tStart); clearTimeout(tEnd);
         if (stopCurrent === stop) stopCurrent = null;
+        if (real) { if (ok) synthFails = 0; else synthFails++; }
         resolve(ok);
       };
-      const stop = () => { try { ss.cancel(); } catch (e) { /* ignore */ } finish(true); };
+      const stop = () => { try { ss.cancel(); } catch (e) { /* ignore */ } finish(true, false); };
       stopCurrent = stop;
       try {
         const u = new SpeechSynthesisUtterance(text);
         u.lang = voice !== 'default' ? voice.lang : 'de-DE';
         if (voice !== 'default') u.voice = voice;
         u.rate = 0.9;
-        u.onstart = () => { clearTimeout(tStart); tEnd = setTimeout(() => finish(true), 2000 + text.length * 120); };
-        u.onend = () => finish(true);
-        u.onerror = e => finish(!!(e && (e.error === 'interrupted' || e.error === 'canceled')));
-        tStart = setTimeout(() => { try { ss.cancel(); } catch (e) { /* ignore */ } finish(false); }, 2500);
+        let started = false;
+        u.onstart = () => { started = true; synthSpoke = true; clearTimeout(tStart); tEnd = setTimeout(() => finish(true, true), 2000 + text.length * 120); };
+        // Some Android builds never fire onstart; an onend without error still means it spoke.
+        u.onend = () => { synthSpoke = true; finish(true, true); };
+        u.onerror = e => {
+          const soft = !!(e && (e.error === 'interrupted' || e.error === 'canceled'));
+          finish(soft, !soft);
+        };
+        // The system engine can need several seconds the first time (it loads the German voice).
+        tStart = setTimeout(() => { if (started) return; try { ss.cancel(); } catch (e) { /* ignore */ } finish(false, true); }, synthSpoke ? 4000 : 9000);
+        try { ss.cancel(); } catch (e) { /* ignore */ }   // clear a stuck queue (known Chrome/Android issue)
         ss.speak(u);
-      } catch (e) { finish(false); }
+      } catch (e) { finish(false, true); }
     });
   }
 
@@ -1225,8 +1247,24 @@ function startScreen() {
   mount('start', root);
 }
 
+// Fill the whole screen. Must run inside a tap. Installed with display "fullscreen" this is a no-op;
+// opened as a home-screen shortcut or a normal tab it hides the address bar and the system bars.
+function goFullscreen() {
+  if (TEST) return;
+  try {
+    const mm = q => { try { return window.matchMedia(q).matches; } catch (e) { return false; } };
+    if (document.fullscreenElement || mm('(display-mode: fullscreen)')) return;
+    const el = document.documentElement;
+    const req = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (!req) return;
+    const p = req.call(el, { navigationUI: 'hide' });
+    if (p && p.catch) p.catch(() => {});
+  } catch (e) { /* not allowed here: keep playing in the window */ }
+}
+
 function pickKid(id) {
   speech.unlock();
+  goFullscreen();
   kid = id;
   const g = SYS.gruss && SYS.gruss[id];
   mapScreen();
