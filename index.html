@@ -939,10 +939,10 @@ function createSpeech({ clips = {}, index = {}, mute = false, getMode = () => 'c
 // Inside a sandboxed iframe (opaque origin) even *reading* navigator.serviceWorker or
 // caches throws; that simply means "offline mode not available here".
 
-function createOffline({ packs = [], onChange = () => {} } = {}) {
+function createOffline({ packs = [], onChange = () => {}, canAutoUpdate = () => false } = {}) {
   let reg = null, regError = null, started = false, persistAsked = false;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const changed = () => { try { onChange(); } catch (e) { /* ignore */ } };
+  const changed = () => { try { onChange(); } catch (e) { /* ignore */ } try { autoUpdate(); } catch (e) { /* ignore */ } };
 
   function sw() {
     try {
@@ -1058,6 +1058,21 @@ function createOffline({ packs = [], onChange = () => {} } = {}) {
     } catch (e) { return false; }
   }
 
+  // A finished new build is switched on by itself, but only while nobody is playing (start screen):
+  // the page reloads once, before the first tap. At most once a minute, so a broken build cannot loop.
+  function autoUpdate() {
+    if (!reg || !reg.waiting || !reg.active) return;
+    let ok = false;
+    try { ok = !!canAutoUpdate(); } catch (e) { ok = false; }
+    if (!ok) return;
+    try {
+      const last = Number(sessionStorage.getItem('wortinsel.autoupdate') || 0);
+      if (Date.now() - last < 60000) return;
+      sessionStorage.setItem('wortinsel.autoupdate', String(Date.now()));
+    } catch (e) { return; }
+    activateUpdate();
+  }
+
   // Ask the browser not to evict our storage (after the first completed round).
   function persist() {
     if (persistAsked) return;
@@ -1071,7 +1086,7 @@ function createOffline({ packs = [], onChange = () => {} } = {}) {
     } catch (e) { /* ignore */ }
   }
 
-  return { supported, start, status, refresh, activateUpdate, persist };
+  return { supported, start, status, refresh, activateUpdate, autoUpdate, persist };
 }
 
 // ---- app.js ----
@@ -1114,7 +1129,12 @@ const speech = createSpeech({
 // Offline (service worker). Expected audio packs = the packs the embedded index refers to.
 const PACKS = [...new Set(Object.values(DATA.audio || {}).map(v => v[0]))].sort();
 let offlineListener = null;
-const offline = createOffline({ packs: PACKS, onChange: () => { if (offlineListener) offlineListener(); } });
+const offline = createOffline({
+  packs: PACKS,
+  onChange: () => { if (offlineListener) offlineListener(); },
+  // only before the first tap of a session, never during play (tests opt in with ?autoupdate=1)
+  canAutoUpdate: () => (!TEST || Q.get('autoupdate') === '1') && document.body.dataset.screen === 'start',
+});
 
 let kid = null;              // current player id
 let screenGen = 0;
