@@ -131,7 +131,8 @@ button:focus-visible { outline: 4px solid var(--accent-deep); outline-offset: 4p
 /* ---------- map ---------- */
 .map { background: var(--sea); }
 .map .topbar .avatar { box-shadow: 0 5px 0 rgba(0,0,0,.06); }
-.sea { flex: 1; display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: clamp(24px, 5vmin, 72px); overflow: auto; padding: 12px 0 24px; }
+/* safe center: plain center cuts off the first row, out of reach, once the islands need scrolling */
+.sea { flex: 1; display: flex; flex-wrap: wrap; align-content: flex-start; align-content: safe center; justify-content: center; gap: clamp(24px, 5vmin, 72px); overflow: auto; padding: 12px 0 24px; }
 .island { display: flex; flex-direction: column; align-items: center; gap: 12px; animation: float 6s ease-in-out infinite; animation-delay: calc(var(--i) * -1.7s); }
 .island-land {
   width: clamp(170px, 26vmin, 290px); height: clamp(150px, 22vmin, 250px);
@@ -144,6 +145,18 @@ button:focus-visible { outline: 4px solid var(--accent-deep); outline-offset: 4p
 .island-land .emo { font-size: clamp(90px, 14vmin, 160px); }
 .island:active .island-land { transform: scale(.95); }
 .island-name { font-size: 26px; font-weight: 800; color: #2f4f4a; background: var(--paper); padding: 4px 16px; border-radius: 16px; }
+/* more than 8 themes: smaller islands, five in a row on a landscape tablet, so that all are in view */
+.sea.many { gap: clamp(12px, 3vmin, 40px) 0; }
+.sea.many .island { width: 20%; min-width: 180px; gap: 8px; }
+.sea.many .island-land { width: min(17vw, 25vh, 230px); height: min(14vw, 21vh, 195px); }
+.sea.many .island-land .emo { font-size: min(10vw, 14vh, 130px); }
+.sea.many .island-name { font-size: clamp(16px, 1.75vw, 24px); padding: 3px 10px; white-space: nowrap; }
+@media (orientation: portrait) {
+  .sea.many .island { width: 33%; }
+  .sea.many .island-land { width: min(26vw, 200px); height: min(22vw, 170px); }
+  .sea.many .island-land .emo { font-size: min(15vw, 110px); }
+  .sea.many .island-name { font-size: clamp(15px, 2.7vw, 22px); }
+}
 .pips { display: flex; gap: 8px; }
 .pip { width: 18px; height: 18px; border-radius: 50%; background: rgba(255,255,255,.6); border: 3px solid rgba(47,79,74,.25); }
 .pip.open { background: var(--paper); border-color: var(--accent); }
@@ -1882,7 +1895,7 @@ function mapScreen() {
   });
   const root = h('main', { class: 'screen map' },
     topbar(iconBtn('🏠', 'Start', startScreen, 'home'), h('div', { class: 'spacer' }), avatarEl(player(kid), 'small'), h('div', { class: 'spacer' }), chestBtn(mapScreen)),
-    h('section', { class: 'sea' }, islands.length ? islands : h('div', { class: 'empty' }, emo('🌊'))));
+    h('section', { class: 'sea' + (islands.length > 8 ? ' many' : '') }, islands.length ? islands : h('div', { class: 'empty' }, emo('🌊'))));
   mount('map', root);
 }
 
