@@ -145,6 +145,10 @@ button:focus-visible { outline: 4px solid var(--accent-deep); outline-offset: 4p
 .island-land .emo { font-size: clamp(90px, 14vmin, 160px); }
 .island:active .island-land { transform: scale(.95); }
 .island-name { font-size: 26px; font-weight: 800; color: #2f4f4a; background: var(--paper); padding: 4px 16px; border-radius: 16px; }
+/* ✨ = nothing played here yet */
+.island-land { position: relative; }
+.island-land .neu { position: absolute; top: -18px; right: -6px; animation: twinkle 2.4s ease-in-out infinite; }
+.island-land .neu .emo, .sea.many .island-land .neu .emo { font-size: clamp(38px, 6.5vmin, 60px); }
 /* more than 8 themes: smaller islands, five in a row on a landscape tablet, so that all are in view */
 .sea.many { gap: clamp(12px, 3vmin, 40px) 0; }
 .sea.many .island { width: 20%; min-width: 180px; gap: 8px; }
@@ -184,6 +188,8 @@ button:focus-visible { outline: 4px solid var(--accent-deep); outline-offset: 4p
 .station-disc .emo { font-size: clamp(76px, 10vmin, 118px); }
 .station:active .station-disc { transform: scale(.95); }
 .station.locked .station-disc { filter: grayscale(1); opacity: .55; }
+/* the Stufe to play next glows softly */
+.station.next .station-disc { animation: next 2.4s ease-in-out infinite; }
 .station .lock { position: absolute; top: -6px; right: -6px; width: 72px; height: 72px; border-radius: 50%; background: var(--paper); display: grid; place-items: center; box-shadow: 0 4px 0 var(--line); }
 .station .lock .emo { font-size: 40px; }
 .station-stars { font-size: 38px; letter-spacing: 4px; color: color-mix(in srgb, var(--ink) 15%, transparent); }
@@ -490,6 +496,8 @@ body.speaking .bubble i:nth-child(3) { animation-delay: .3s; }
 @keyframes walkin { from { transform: translateX(-60px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes walkout { to { transform: translateX(-80px); opacity: 0; } }
 @keyframes hint { 0%,100% { box-shadow: 0 9px 0 var(--line), 0 0 0 0 rgba(242,182,50,.0); } 50% { box-shadow: 0 9px 0 var(--line), 0 0 0 14px rgba(242,182,50,.55); transform: scale(1.04); } }
+@keyframes twinkle { 0%,100% { transform: scale(.85) rotate(-6deg); opacity: .75; } 50% { transform: scale(1.1) rotate(6deg); opacity: 1; } }
+@keyframes next { 0%,100% { box-shadow: 0 9px 0 var(--accent-mid), 0 0 0 5px rgba(242,182,50,.35); } 50% { box-shadow: 0 9px 0 var(--accent-mid), 0 0 0 20px rgba(242,182,50,.5); } }
 @keyframes wave { 0%,100% { transform: scaleY(.6); } 50% { transform: scaleY(1.2); } }
 @keyframes dots { 0%,100% { transform: translateY(0); opacity: .4; } 50% { transform: translateY(-7px); opacity: 1; } }
 @keyframes listen { 0%,100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 40%, transparent); } 50% { box-shadow: 0 0 0 18px color-mix(in srgb, var(--accent) 25%, transparent); } }
@@ -800,6 +808,17 @@ function isStufeOpen(theme, stufe, progress) {
   if (i === 0 || stufe <= (theme.offenBis || 1)) return true;
   const prev = tasksOf(theme, st[i - 1]);
   return goodCount(prev, progress) >= unlockNeeded(prev.length, theme.spieler);
+}
+// The Stufe to play next: the first open one that is not mastered yet (null = all open ones are mastered).
+function nextStufe(theme, progress) {
+  return stufenOf(theme).find(s => {
+    const tasks = tasksOf(theme, s);
+    return isStufeOpen(theme, s, progress) && goodCount(tasks, progress) < unlockNeeded(tasks.length, theme.spieler);
+  }) ?? null;
+}
+// A theme is new to a child until one of its tasks has been played.
+function isNewTheme(theme, progress) {
+  return !stufenOf(theme).some(s => tasksOf(theme, s).some(t => progress[t.id]));
 }
 function openStufen(theme, progress) {
   return stufenOf(theme).filter(s => isStufeOpen(theme, s, progress));
@@ -1889,7 +1908,7 @@ function mapScreen() {
     });
     return h('button', { class: 'island', type: 'button', style: `--accent:${t.farbe};--i:${i}`, 'aria-label': t.titel.show, dataset: { theme: t.id },
       onclick: () => { speech.say(t.titel.say); speech.loadPack(t.id); pathScreen(t); } },
-      h('span', { class: 'island-land' }, emo(t.icon)),
+      h('span', { class: 'island-land' }, emo(t.icon), isNewTheme(t, ks.tasks) ? h('span', { class: 'neu', 'aria-hidden': 'true' }, emo('✨')) : null),
       showWords() ? h('span', { class: 'island-name' }, t.titel.show) : null,
       h('span', { class: 'pips' }, pips));
   });
@@ -1909,6 +1928,7 @@ function pathScreen(theme) {
   const names = (SYS.stufen && SYS.stufen[theme.spieler]) || [];
   let busy = false;
   const st = stufenOf(theme);
+  const next = nextStufe(theme, ks.tasks);
   const nodes = [];
   st.forEach((s, i) => {
     const tasks = tasksOf(theme, s);
@@ -1918,7 +1938,7 @@ function pathScreen(theme) {
     const stars = tasks.reduce((a, t) => a + ((ks.tasks[t.id] || {}).best || 0), 0);
     const starFrac = tasks.length ? stars / (3 * tasks.length) : 0;
     const nStars = starFrac >= 0.9 ? 3 : starFrac >= 0.6 ? 2 : starFrac > 0 ? 1 : 0;
-    const node = h('button', { class: 'station' + (open ? '' : ' locked'), type: 'button', 'aria-label': names[s - 1] || ('Stufe ' + s),
+    const node = h('button', { class: 'station' + (open ? '' : ' locked') + (s === next ? ' next' : ''), type: 'button', 'aria-label': names[s - 1] || ('Stufe ' + s),
       style: `--p:${Math.round(frac * 100)}`, dataset: { stufe: s } },
       h('span', { class: 'station-disc' }, emo(icons[i] || '⭐')),
       open ? null : h('span', { class: 'lock' }, emo('🔒')),
